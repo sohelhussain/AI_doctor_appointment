@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AudioWaveform } from "@/components/AudioWaveform";
 import { sendChatMessage } from "@/lib/api";
 import { formatCallTimer, formatTranscriptTime } from "@/lib/format";
 import type { CallState, TranscriptEntry } from "@/types/clinic";
@@ -10,10 +11,27 @@ interface CallPanelProps {
   isMuted: boolean;
   elapsedSeconds: number;
   errorMessage: string | null;
+  sseError?: string | null;
+  analyserNode?: AnalyserNode | null;
   transcript: TranscriptEntry[];
   onStartCall: () => void;
   onEndCall: () => void;
   onToggleMute: () => void;
+}
+
+function getDisplayError(
+  errorMessage: string | null,
+  chatError: string | null,
+  sseError?: string | null
+): string | null {
+  if (errorMessage) {
+    const lower = errorMessage.toLowerCase();
+    if (lower.includes("blocked") || lower.includes("permission")) {
+      return "Microphone is blocked. Allow access in your browser settings.";
+    }
+    return errorMessage;
+  }
+  return chatError ?? sseError ?? null;
 }
 
 export function CallPanel({
@@ -21,6 +39,8 @@ export function CallPanel({
   isMuted,
   elapsedSeconds,
   errorMessage,
+  sseError = null,
+  analyserNode = null,
   transcript,
   onStartCall,
   onEndCall,
@@ -56,90 +76,94 @@ export function CallPanel({
   }, [transcript]);
 
   const isInCall = callState === "connecting" || callState === "connected";
+  const bannerError = getDisplayError(errorMessage, chatError, sseError);
 
   return (
     <section
       aria-labelledby="call-panel-heading"
-      className="rounded-2xl border border-[#E7E5E4] bg-white p-6 shadow-[0_1px_2px_rgba(20,24,31,0.03)]"
+      className="glass-panel rounded-[28px] p-6 sm:p-8"
     >
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E7E5E4] pb-5">
-        <div>
-          <h2
-            id="call-panel-heading"
-            className="font-heading text-xl font-medium text-[#14181F]"
-          >
-            Reception Desk
-          </h2>
-          <p className="mt-0.5 text-sm text-[#64748B]">
-            {callState === "connected"
-              ? "Voice session active"
-              : callState === "connecting"
-                ? "Connecting to Meridian Reception…"
-                : "Speak directly with the clinic assistant"}
-          </p>
+      <div className="flex flex-col items-center text-center">
+        <h2
+          id="call-panel-heading"
+          className="font-heading text-2xl font-normal text-[#26222E] sm:text-[28px]"
+        >
+          How can we help today?
+        </h2>
+
+        <div className="mt-6">
+          <AudioWaveform
+            analyserNode={analyserNode}
+            callState={callState}
+            isMuted={isMuted}
+            size="lg"
+          />
         </div>
 
-        <div className="flex items-center gap-2.5">
-          {callState === "connected" && (
-            <span className="font-mono text-sm font-medium text-[#0F766E] tabular-nums pr-2">
-              {formatCallTimer(elapsedSeconds)}
-            </span>
-          )}
-
-          {isInCall && (
-            <button
-              type="button"
-              onClick={onToggleMute}
-              aria-pressed={isMuted}
-              className={`rounded-full border px-3.5 py-2 text-sm font-medium transition-colors ${
-                isMuted
-                  ? "border-[#14181F] bg-[#14181F] text-white"
-                  : "border-[#E7E5E4] bg-white text-[#14181F] hover:bg-[#FAFAF8]"
-              }`}
-            >
-              {isMuted ? "Unmute" : "Mute"}
-            </button>
-          )}
-
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           {isInCall ? (
-            <button
-              type="button"
-              onClick={onEndCall}
-              className="rounded-full bg-[#B91C1C] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#991B1B]"
-            >
-              End Call
-            </button>
+            <>
+              <span
+                className="px-2 text-sm font-medium text-[#4D465A] tabular-nums"
+                aria-live="polite"
+              >
+                {callState === "connecting"
+                  ? "Connecting"
+                  : formatCallTimer(elapsedSeconds)}
+              </span>
+
+              <button
+                type="button"
+                onClick={onToggleMute}
+                aria-pressed={isMuted}
+                className={`min-h-[44px] rounded-full border px-5 text-sm font-medium transition-colors ${
+                  isMuted
+                    ? "border-[#26222E] bg-[#26222E] text-white"
+                    : "border-white/60 bg-white/70 text-[#26222E] hover:bg-white/90"
+                }`}
+              >
+                {isMuted ? "Unmute" : "Mute"}
+              </button>
+
+              <button
+                type="button"
+                onClick={onEndCall}
+                className="min-h-[44px] rounded-full bg-[#D9534F] px-6 text-sm font-medium text-white transition-colors hover:bg-[#C64541]"
+              >
+                End call
+              </button>
+            </>
           ) : (
             <button
               type="button"
               onClick={onStartCall}
-              className="rounded-full bg-[#0F766E] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#115E59]"
+              className="min-h-[44px] rounded-full bg-[#3A86F5] px-6 text-sm font-medium text-white transition-colors hover:bg-[#2B75E4]"
             >
-              Start Call
+              Start call
             </button>
           )}
         </div>
       </div>
 
-      {errorMessage && (
+      {bannerError && (
         <div
-          role="status"
-          className="mt-4 rounded-xl border border-red-200 bg-red-50/70 px-4 py-2.5 text-sm text-red-800"
+          role="alert"
+          className="mt-5 rounded-[14px] border border-[#D9534F]/30 bg-[#D9534F]/10 px-4 py-2.5 text-sm text-[#992B28]"
         >
-          {errorMessage}
+          {bannerError}
         </div>
       )}
 
       <div
         ref={scrollRef}
-        className="mt-5 h-60 overflow-y-auto pr-1 space-y-3"
+        className="mt-6 h-60 space-y-3 overflow-y-auto pr-1"
         aria-live="polite"
         aria-label="Live call transcript"
       >
         {transcript.length === 0 ? (
           <div className="flex h-full items-center justify-center text-center">
-            <p className="max-w-xs text-sm text-[#64748B]">
-              Transcript turns appear here in real time during a call.
+            <p className="max-w-xs text-sm text-[#4D465A]">
+              Live transcript appears here.
             </p>
           </div>
         ) : (
@@ -153,20 +177,20 @@ export function CallPanel({
                 }`}
               >
                 <div className="mb-1 flex items-center gap-2 px-1">
-                  <span className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
-                    {isUser ? "Caller" : "Reception"}
+                  <span className="text-xs font-medium text-[#4D465A]">
+                    {isUser ? "You" : "Reception"}
                   </span>
                   {entry.timestamp && (
-                    <span className="font-mono text-[11px] text-[#94A3B8]">
+                    <span className="text-xs text-[#4D465A]/80 tabular-nums">
                       {formatTranscriptTime(entry.timestamp)}
                     </span>
                   )}
                 </div>
                 <div
-                  className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                  className={`max-w-[65ch] rounded-[14px] px-4 py-2.5 text-sm leading-relaxed ${
                     isUser
-                      ? "bg-[#0F766E] text-white rounded-br-sm"
-                      : "bg-[#FAFAF8] border border-[#E7E5E4] text-[#14181F] rounded-bl-sm"
+                      ? "bg-[#3A86F5] text-white"
+                      : "bg-white/75 text-[#26222E]"
                   }`}
                 >
                   {entry.text}
@@ -177,32 +201,24 @@ export function CallPanel({
         )}
       </div>
 
-      {chatError && (
-        <div
-          role="alert"
-          className="mt-3 rounded-xl border border-red-200 bg-red-50/70 px-4 py-2 text-xs text-red-800"
-        >
-          {chatError}
-        </div>
-      )}
-
       <form
         onSubmit={handleSendText}
-        className="mt-4 flex items-center gap-2 border-t border-[#E7E5E4] pt-4"
+        className="mt-4 flex items-center gap-2 border-t border-white/50 pt-4"
       >
         <input
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Or type to ask about availability, book, or cancel…"
-          className="flex-1 rounded-full border border-[#E7E5E4] bg-[#FAFAF8] px-4 py-2 text-sm text-[#14181F] placeholder:text-[#94A3B8] outline-none focus:border-[#0F766E]"
+          placeholder="Type a message"
+          aria-label="Message reception"
+          className="min-h-[44px] flex-1 rounded-full border border-white/60 bg-white/80 px-4 text-sm text-[#26222E] placeholder:text-[#4D465A]/70 outline-none focus:border-[#3A86F5]"
         />
         <button
           type="submit"
           disabled={!draft.trim() || sending}
-          className="rounded-full bg-[#0F766E] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#115E59] disabled:opacity-50"
+          className="min-h-[44px] rounded-full bg-[#3A86F5] px-5 text-sm font-medium text-white transition-colors hover:bg-[#2B75E4] disabled:opacity-50"
         >
-          {sending ? "Sending…" : "Send"}
+          Send
         </button>
       </form>
     </section>
