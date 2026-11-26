@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+:root {
+  --background: #FAFAF8;
+  --surface: #FFFFFF;
+  --border: #E7E5E4;
+  --foreground: #14181F;
+  --muted: #64748B;
+  --accent: #0F766E;
+  --accent-hover: #115E59;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --font-heading: var(--font-heading);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+/* Native <dialog> modal scroll containment (modern-web-guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(20, 24, 31, 0.45);
+  backdrop-filter: blur(4px);
+}
+
+/* 4-second live appointment update highlight */
+@keyframes appointment-highlight {
+  0% {
+    background-color: rgba(15, 118, 110, 0.14);
+    border-color: #0F766E;
+    box-shadow: 0 0 0 1px rgba(15, 118, 110, 0.25);
+  }
+  70% {
+    background-color: rgba(15, 118, 110, 0.08);
+    border-color: rgba(15, 118, 110, 0.6);
+    box-shadow: 0 0 0 1px rgba(15, 118, 110, 0.12);
+  }
+  100% {
+    background-color: #FFFFFF;
+    border-color: #E7E5E4;
+    box-shadow: none;
+  }
+}
+
+.animate-appointment-highlight {
+  animation: appointment-highlight 4s ease-out forwards;
+}
