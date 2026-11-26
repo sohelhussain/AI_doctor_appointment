@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AudioWaveform } from "@/components/AudioWaveform";
 import { sendChatMessage } from "@/lib/api";
-import { formatCallTimer, formatDateLabel, formatSlotTime } from "@/lib/format";
+import {
+  formatCallTimer,
+  formatDateLabel,
+  formatSlotTime,
+  formatTranscriptTime,
+} from "@/lib/format";
 import type { Appointment, CallState, TranscriptEntry } from "@/types/clinic";
 
 interface PhoneCallModalProps {
@@ -19,6 +24,20 @@ interface PhoneCallModalProps {
   onStartCall: () => void;
   onEndCall: () => void;
   onToggleMute: () => void;
+}
+
+function getModalError(
+  errorMessage: string | null,
+  chatError: string | null
+): string | null {
+  if (errorMessage) {
+    const lower = errorMessage.toLowerCase();
+    if (lower.includes("blocked") || lower.includes("permission")) {
+      return "Microphone is blocked. Allow access in your browser settings.";
+    }
+    return errorMessage;
+  }
+  return chatError;
 }
 
 export function PhoneCallModal({
@@ -134,10 +153,11 @@ export function PhoneCallModal({
   }, [transcript]);
 
   const isInCall = callState === "connecting" || callState === "connected";
+  const bannerError = getModalError(errorMessage, chatError);
 
   const statusText =
     callState === "connecting"
-      ? "Ringing…"
+      ? "Connecting"
       : callState === "connected"
         ? formatCallTimer(elapsedSeconds)
         : callState === "ended"
@@ -149,31 +169,31 @@ export function PhoneCallModal({
       ref={dialogRef}
       aria-labelledby="phone-modal-title"
       {...({ closedby: "any" } as Record<string, string>)}
-      className="m-auto w-[calc(100%-1.5rem)] max-w-[390px] rounded-[2.25rem] border-[6px] border-[#14181F] bg-[#FAFAF8] p-0 text-[#14181F] shadow-2xl open:flex open:flex-col"
+      className="glass-panel-strong m-auto w-[calc(100%-1.5rem)] max-w-[400px] rounded-[28px] p-0 text-[#26222E] shadow-2xl open:flex open:flex-col"
     >
-      {/* Top phone bezel / header */}
-      <div className="flex items-center justify-between border-b border-[#E7E5E4] bg-white px-5 py-3.5">
+      {/* Top bar */}
+      <div className="flex items-center justify-between border-b border-white/50 px-5 py-3">
         <div className="flex items-center gap-2">
           <span
             className={`h-2 w-2 rounded-full ${
               callState === "connected"
-                ? "bg-[#0F766E]"
+                ? "bg-[#3A86F5]"
                 : callState === "connecting"
-                  ? "bg-amber-500 animate-pulse"
-                  : "bg-[#94A3B8]"
+                  ? "bg-[#3A86F5]/60"
+                  : "bg-[#4D465A]/40"
             }`}
             aria-hidden="true"
           />
-          <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#64748B]">
-            Meridian Voice
+          <span className="text-xs font-medium text-[#4D465A]">
+            Voice call
           </span>
         </div>
 
         <button
           type="button"
           onClick={handleClose}
-          aria-label="Close phone screen"
-          className="rounded-full p-1.5 text-[#64748B] transition-colors hover:bg-[#FAFAF8] hover:text-[#14181F]"
+          aria-label="Close voice call modal"
+          className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[#4D465A] transition-colors hover:bg-white/60 hover:text-[#26222E]"
         >
           <svg
             className="h-4 w-4"
@@ -191,33 +211,18 @@ export function PhoneCallModal({
         </button>
       </div>
 
-      {/* Caller identity & waveform */}
-      <div className="flex flex-col items-center px-6 pt-6 pb-4 text-center">
-        <div className="flex h-14 w-14 items-center justify-center rounded-full border border-[#0F766E]/20 bg-[#0F766E]/10 text-[#0F766E]">
-          <svg
-            className="h-6 w-6"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
-          </svg>
-        </div>
-
+      {/* Caller identity and waveform orb */}
+      <div className="flex flex-col items-center px-6 pt-5 pb-4 text-center">
         <h2
           id="phone-modal-title"
-          className="mt-3 font-heading text-xl font-medium text-[#14181F]"
+          className="font-heading text-xl font-normal text-[#26222E]"
         >
           Meridian Reception
         </h2>
 
         <p
-          className={`mt-1 font-mono text-sm tabular-nums ${
-            callState === "connected" ? "text-[#0F766E]" : "text-[#64748B]"
+          className={`mt-1 text-sm tabular-nums ${
+            callState === "connected" ? "text-[#3A86F5]" : "text-[#4D465A]"
           }`}
           aria-live="polite"
         >
@@ -229,20 +234,24 @@ export function PhoneCallModal({
             analyserNode={analyserNode}
             callState={callState}
             isMuted={isMuted}
+            size="md"
           />
         </div>
 
-        {errorMessage && (
-          <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-800">
-            {errorMessage}
-          </p>
+        {bannerError && (
+          <div
+            role="alert"
+            className="mt-3 w-full rounded-[14px] border border-[#D9534F]/30 bg-[#D9534F]/10 px-3.5 py-2 text-xs text-[#992B28]"
+          >
+            {bannerError}
+          </div>
         )}
       </div>
 
       {/* In-call booking confirmation card */}
       {lastBookedAppointment && (
-        <div className="mx-4 mb-3 rounded-2xl border border-[#0F766E]/30 bg-white p-3.5 shadow-xs">
-          <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#0F766E]">
+        <div className="mx-4 mb-3 rounded-[14px] border border-[#3A86F5]/30 bg-white/80 p-3.5">
+          <div className="flex items-center gap-2 text-xs font-medium text-[#3A86F5]">
             <svg
               className="h-3.5 w-3.5"
               viewBox="0 0 24 24"
@@ -255,34 +264,34 @@ export function PhoneCallModal({
             >
               <path d="M20 6 9 17l-5-5" />
             </svg>
-            <span>Appointment Confirmed</span>
+            <span>Appointment confirmed</span>
           </div>
-          <p className="mt-1.5 text-sm font-medium text-[#14181F]">
+          <p className="mt-1.5 text-sm font-medium text-[#26222E]">
             {lastBookedAppointment.doctor_name}
           </p>
-          <p className="mt-0.5 font-mono text-xs text-[#64748B] tabular-nums">
+          <p className="mt-0.5 text-xs text-[#4D465A] tabular-nums">
             {formatDateLabel(lastBookedAppointment.date)} ·{" "}
             {formatSlotTime(lastBookedAppointment.time)}
           </p>
-          <p className="mt-1 text-xs text-[#64748B]">
+          <p className="mt-1 text-xs text-[#4D465A]">
             Patient: {lastBookedAppointment.patient_name}
           </p>
         </div>
       )}
 
-      {/* Live transcript inside phone */}
+      {/* Live transcript */}
       <div
         ref={transcriptRef}
-        className="mx-4 h-44 overflow-y-auto rounded-2xl border border-[#E7E5E4] bg-white p-3.5 space-y-2.5"
+        className="mx-4 h-44 space-y-2.5 overflow-y-auto rounded-[14px] border border-white/60 bg-white/55 p-3.5"
         aria-live="polite"
         aria-label="In-call transcript"
       >
         {transcript.length === 0 ? (
           <div className="flex h-full items-center justify-center text-center">
-            <p className="text-xs text-[#64748B]">
+            <p className="text-xs text-[#4D465A]">
               {callState === "connecting"
-                ? "Waiting for reception to answer…"
-                : "Conversation transcript will appear here."}
+                ? "Waiting for reception to answer."
+                : "Conversation transcript appears here."}
             </p>
           </div>
         ) : (
@@ -295,11 +304,21 @@ export function PhoneCallModal({
                   isUser ? "items-end" : "items-start"
                 }`}
               >
+                <div className="mb-1 flex items-center gap-2 px-1">
+                  <span className="text-xs font-medium text-[#4D465A]">
+                    {isUser ? "You" : "Reception"}
+                  </span>
+                  {entry.timestamp && (
+                    <span className="text-xs text-[#4D465A]/80 tabular-nums">
+                      {formatTranscriptTime(entry.timestamp)}
+                    </span>
+                  )}
+                </div>
                 <div
-                  className={`max-w-[88%] rounded-xl px-3 py-2 text-xs leading-relaxed ${
+                  className={`max-w-[65ch] rounded-[14px] px-3 py-2 text-xs leading-relaxed ${
                     isUser
-                      ? "bg-[#0F766E] text-white"
-                      : "bg-[#FAFAF8] border border-[#E7E5E4] text-[#14181F]"
+                      ? "bg-[#3A86F5] text-white"
+                      : "bg-white/75 text-[#26222E]"
                   }`}
                 >
                   {entry.text}
@@ -310,47 +329,40 @@ export function PhoneCallModal({
         )}
       </div>
 
-      {chatError && (
-        <div
-          role="alert"
-          className="mx-4 mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-800"
-        >
-          {chatError}
-        </div>
-      )}
-
+      {/* Text composer */}
       <form
         onSubmit={handleSendText}
-        className="mx-4 mt-2.5 flex items-center gap-1.5"
+        className="mx-4 mt-3 flex items-center gap-2"
       >
         <input
           type="text"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Type a message…"
-          className="flex-1 rounded-full border border-[#E7E5E4] bg-white px-3.5 py-1.5 text-xs text-[#14181F] placeholder:text-[#94A3B8] outline-none focus:border-[#0F766E]"
+          placeholder="Type a message"
+          aria-label="Message reception"
+          className="min-h-[44px] flex-1 rounded-full border border-white/60 bg-white/80 px-4 text-sm text-[#26222E] placeholder:text-[#4D465A]/70 outline-none focus:border-[#3A86F5]"
         />
         <button
           type="submit"
           disabled={!draft.trim() || sending}
-          className="rounded-full bg-[#0F766E] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#115E59] disabled:opacity-50"
+          className="min-h-[44px] rounded-full bg-[#3A86F5] px-5 text-sm font-medium text-white transition-colors hover:bg-[#2B75E4] disabled:opacity-50"
         >
-          {sending ? "…" : "Send"}
+          Send
         </button>
       </form>
 
-      {/* Bottom phone call controls */}
-      <div className="mt-4 flex items-center justify-center gap-4 border-t border-[#E7E5E4] bg-white px-6 py-5">
+      {/* Bottom controls */}
+      <div className="mt-4 flex items-center justify-center gap-3 border-t border-white/50 px-6 py-4">
         {isInCall ? (
           <>
             <button
               type="button"
               onClick={onToggleMute}
               aria-pressed={isMuted}
-              className={`flex h-12 items-center gap-2 rounded-full border px-5 text-sm font-medium transition-colors ${
+              className={`min-h-[44px] rounded-full border px-5 text-sm font-medium transition-colors ${
                 isMuted
-                  ? "border-[#14181F] bg-[#14181F] text-white"
-                  : "border-[#E7E5E4] bg-[#FAFAF8] text-[#14181F] hover:bg-[#E7E5E4]/40"
+                  ? "border-[#26222E] bg-[#26222E] text-white"
+                  : "border-white/60 bg-white/70 text-[#26222E] hover:bg-white/90"
               }`}
             >
               {isMuted ? "Unmute" : "Mute"}
@@ -360,9 +372,9 @@ export function PhoneCallModal({
               type="button"
               onClick={onEndCall}
               autoFocus
-              className="flex h-12 items-center gap-2 rounded-full bg-[#B91C1C] px-6 text-sm font-medium text-white transition-colors hover:bg-[#991B1B]"
+              className="min-h-[44px] rounded-full bg-[#D9534F] px-6 text-sm font-medium text-white transition-colors hover:bg-[#C64541]"
             >
-              End Call
+              End call
             </button>
           </>
         ) : (
@@ -371,14 +383,14 @@ export function PhoneCallModal({
               type="button"
               onClick={onStartCall}
               autoFocus
-              className="flex h-12 items-center gap-2 rounded-full bg-[#0F766E] px-6 text-sm font-medium text-white transition-colors hover:bg-[#115E59]"
+              className="min-h-[44px] rounded-full bg-[#3A86F5] px-6 text-sm font-medium text-white transition-colors hover:bg-[#2B75E4]"
             >
-              {callState === "ended" ? "Call Again" : "Start Call"}
+              {callState === "ended" ? "Call again" : "Start call"}
             </button>
             <button
               type="button"
               onClick={handleClose}
-              className="flex h-12 items-center rounded-full border border-[#E7E5E4] bg-white px-5 text-sm font-medium text-[#14181F] transition-colors hover:bg-[#FAFAF8]"
+              className="min-h-[44px] rounded-full border border-white/60 bg-white/70 px-5 text-sm font-medium text-[#26222E] transition-colors hover:bg-white/90"
             >
               Close
             </button>
