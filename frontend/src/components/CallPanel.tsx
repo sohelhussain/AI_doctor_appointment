@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { sendChatMessage } from "@/lib/api";
 import { formatCallTimer, formatTranscriptTime } from "@/lib/format";
 import type { CallState, TranscriptEntry } from "@/types/clinic";
 
@@ -26,6 +27,23 @@ export function CallPanel({
   onToggleMute,
 }: CallPanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const handleSendText = async (e: FormEvent) => {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || sending) return;
+    setDraft("");
+    setSending(true);
+    try {
+      await sendChatMessage(text);
+    } catch {
+      // Error surfaced via status if needed
+    } finally {
+      setSending(false);
+    }
+  };
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -154,6 +172,26 @@ export function CallPanel({
           })
         )}
       </div>
+
+      <form
+        onSubmit={handleSendText}
+        className="mt-4 flex items-center gap-2 border-t border-[#E7E5E4] pt-4"
+      >
+        <input
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Or type to ask about availability, book, or cancel…"
+          className="flex-1 rounded-full border border-[#E7E5E4] bg-[#FAFAF8] px-4 py-2 text-sm text-[#14181F] placeholder:text-[#94A3B8] outline-none focus:border-[#0F766E]"
+        />
+        <button
+          type="submit"
+          disabled={!draft.trim() || sending}
+          className="rounded-full bg-[#0F766E] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#115E59] disabled:opacity-50"
+        >
+          {sending ? "Sending…" : "Send"}
+        </button>
+      </form>
     </section>
   );
 }

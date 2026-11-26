@@ -71,3 +71,48 @@ export async function sendIceCandidates(
     body: JSON.stringify({ pc_id: pcId, candidates }),
   });
 }
+
+export interface BookAppointmentPayload {
+  doctor_id: string;
+  slot_id: string;
+  patient_name: string;
+  phone_number: string;
+}
+
+export async function bookAppointment(
+  payload: BookAppointmentPayload
+): Promise<{ success: boolean; appointment?: Appointment }> {
+  const res = await fetch(`${API_BASE_URL}/appointments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    success?: boolean;
+    appointment?: Appointment;
+    detail?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.detail || `Booking failed (${res.status})`);
+  }
+  return { success: Boolean(data.success), appointment: data.appointment };
+}
+
+export async function sendChatMessage(
+  message: string,
+  sessionId = "web-session"
+): Promise<{ reply: string }> {
+  const res = await fetch(`${API_BASE_URL}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message, session_id: sessionId }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    reply?: string;
+    detail?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.detail || `Chat failed (${res.status})`);
+  }
+  return { reply: data.reply || "" };
+}

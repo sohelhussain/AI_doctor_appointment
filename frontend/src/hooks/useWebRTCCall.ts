@@ -258,8 +258,16 @@ export function useWebRTCCall(): UseWebRTCCallResult {
       }
     } catch (err) {
       cleanupMedia();
-      const message =
-        err instanceof Error
+      const isPermissionDenied =
+        (err instanceof DOMException &&
+          (err.name === "NotAllowedError" ||
+            err.name === "PermissionDeniedError")) ||
+        (err instanceof Error &&
+          err.message.toLowerCase().includes("permission denied"));
+
+      const message = isPermissionDenied
+        ? "Microphone access was blocked by this browser tab. Allow microphone access in your browser settings (or open http://localhost:3000 in Chrome/Safari), or type a message below to chat with the receptionist."
+        : err instanceof Error
           ? err.message
           : "Unable to connect to Meridian Reception.";
       setErrorMessage(message);

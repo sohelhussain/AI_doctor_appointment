@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AudioWaveform } from "@/components/AudioWaveform";
+import { sendChatMessage } from "@/lib/api";
 import { formatCallTimer, formatDateLabel, formatSlotTime } from "@/lib/format";
 import type { Appointment, CallState, TranscriptEntry } from "@/types/clinic";
 
@@ -37,6 +38,23 @@ export function PhoneCallModal({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
   const pressedOutsideRef = useRef(false);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const handleSendText = async (e: FormEvent) => {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || sending) return;
+    setDraft("");
+    setSending(true);
+    try {
+      await sendChatMessage(text, "phone-modal-session");
+    } catch {
+      // Ignore transient errors
+    } finally {
+      setSending(false);
+    }
+  };
 
   const handleClose = useCallback(() => {
     const dialog = dialogRef.current;
@@ -287,6 +305,26 @@ export function PhoneCallModal({
           })
         )}
       </div>
+
+      <form
+        onSubmit={handleSendText}
+        className="mx-4 mt-2.5 flex items-center gap-1.5"
+      >
+        <input
+          type="text"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Type a message…"
+          className="flex-1 rounded-full border border-[#E7E5E4] bg-white px-3.5 py-1.5 text-xs text-[#14181F] placeholder:text-[#94A3B8] outline-none focus:border-[#0F766E]"
+        />
+        <button
+          type="submit"
+          disabled={!draft.trim() || sending}
+          className="rounded-full bg-[#0F766E] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#115E59] disabled:opacity-50"
+        >
+          {sending ? "…" : "Send"}
+        </button>
+      </form>
 
       {/* Bottom phone call controls */}
       <div className="mt-4 flex items-center justify-center gap-4 border-t border-[#E7E5E4] bg-white px-6 py-5">
