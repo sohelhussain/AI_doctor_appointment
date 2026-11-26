@@ -1,0 +1,7 @@
+pipecat-ai[webrtc,silero,google,elevenlabs]
+fastapi
+uvicorn[standard]
+python-dotenv
+pytest
+httpx
+sse-starlette
