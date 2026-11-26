@@ -1,34 +1,76 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { bookAppointment } from "@/lib/api";
-import { formatDateLabel, formatSlotTime } from "@/lib/format";
+import {
+  formatDateLabel,
+  formatSlotTime,
+  parseCalendarDate,
+} from "@/lib/format";
 import type { Doctor, Slot } from "@/types/clinic";
 
 interface DoctorsSectionProps {
   doctors: Doctor[];
 }
 
-function groupSlotsByDate(slots: Slot[]): Array<{ date: string; slots: Slot[] }> {
-  const map = new Map<string, Slot[]>();
-  for (const slot of slots) {
-    const existing = map.get(slot.date);
-    if (existing) {
-      existing.push(slot);
-    } else {
-      map.set(slot.date, [slot]);
+function toLocalIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getNextSevenDays(doctors: Doctor[]): string[] {
+  const uniqueDates = new Set<string>();
+  for (const doctor of doctors) {
+    for (const slot of doctor.slots || []) {
+      uniqueDates.add(slot.date);
     }
   }
-  return Array.from(map.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .slice(0, 7)
-    .map(([date, dateSlots]) => ({
-      date,
-      slots: [...dateSlots].sort((a, b) => a.time.localeCompare(b.time)),
-    }));
+
+  const sorted = Array.from(uniqueDates).sort((a, b) => a.localeCompare(b));
+  if (sorted.length === 0) {
+    return [];
+  }
+  if (sorted.length >= 7) {
+    return sorted.slice(0, 7);
+  }
+
+  const result = [...sorted];
+  const base = parseCalendarDate(sorted[0]);
+  for (let i = 0; result.length < 7 && i < 14; i++) {
+    const candidate = new Date(base);
+    candidate.setDate(base.getDate() + i);
+    const iso = toLocalIsoDate(candidate);
+    if (!result.includes(iso)) {
+      result.push(iso);
+    }
+  }
+
+  return result.sort((a, b) => a.localeCompare(b)).slice(0, 7);
+}
+
+function formatDayChip(dateStr: string): string {
+  const date = parseCalendarDate(dateStr);
+  const weekday = new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+  }).format(date);
+  const day = date.getDate();
+  return `${weekday} ${day}`;
+}
+
+function formatShortDoctorName(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length >= 3 && parts[0] === "Dr.") {
+    return `Dr. ${parts[parts.length - 1]}`;
+  }
+  return name;
 }
 
 export function DoctorsSection({ doctors }: DoctorsSectionProps) {
+  const days = useMemo(() => getNextSevenDays(doctors), [doctors]);
+  const [selectedDoctorId, setSelectedDoctorId] = useState<string>("all");
+  const [userSelectedDate, setUserSelectedDate] = useState<string | null>(null);
   const [selected, setSelected] = useState<{
     doctor: Doctor;
     slot: Slot;
@@ -37,28 +79,47 @@ export function DoctorsSection({ doctors }: DoctorsSectionProps) {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
-  const [bookingSuccess, setBookingSuccess] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!bookingSuccess) return;
-    const timer = setTimeout(() => {
-      setBookingSuccess(null);
-    }, 6000);
-    return () => clearTimeout(timer);
-  }, [bookingSuccess]);
+  const activeDate =
+    userSelectedDate && days.includes(userSelectedDate)
+      ? userSelectedDate
+      : days[0] ?? "";
+
+  const filteredDoctors = useMemo(() => {
+    if (selectedDoctorId === "all") return doctors;
+    return doctors.filter((d) => d.id === selectedDoctorId);
+  }, [doctors, selectedDoctorId]);
+
+  const doctorOpenSlots = useMemo(() => {
+    return filteredDoctors.map((doctor) => {
+      const openSlots = (doctor.slots || [])
+        .filter((s) => s.date === activeDate && !s.is_booked)
+        .sort((a, b) => a.time.localeCompare(b.time));
+      return { doctor, openSlots };
+    });
+  }, [filteredDoctors, activeDate]);
+
+  const totalOpenForDay = doctorOpenSlots.reduce(
+    (sum, item) => sum + item.openSlots.length,
+    0
+  );
 
   const handleOpenSlot = (doctor: Doctor, slot: Slot) => {
     if (slot.is_booked) return;
     setSelected({ doctor, slot });
     setBookingError(null);
-    setBookingSuccess(null);
+  };
+
+  const handleCancelForm = () => {
+    setSelected(null);
+    setBookingError(null);
   };
 
   const handleBookSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!selected) return;
     if (!patientName.trim() || !phoneNumber.trim()) {
-      setBookingError("Please enter both your name and phone number.");
+      setBookingError("Enter both patient name and phone number.");
       return;
     }
 
@@ -71,9 +132,6 @@ export function DoctorsSection({ doctors }: DoctorsSectionProps) {
         patient_name: patientName.trim(),
         phone_number: phoneNumber.trim(),
       });
-      setBookingSuccess(
-        `Booked with ${selected.doctor.name} on ${formatDateLabel(selected.slot.date)} at ${formatSlotTime(selected.slot.time)}.`
-      );
       setPatientName("");
       setPhoneNumber("");
       setSelected(null);
@@ -87,199 +145,193 @@ export function DoctorsSection({ doctors }: DoctorsSectionProps) {
   };
 
   return (
-    <section aria-labelledby="doctors-heading" className="space-y-4">
-      <div className="flex items-baseline justify-between">
+    <section
+      aria-labelledby="doctors-heading"
+      className="glass-panel flex h-full min-h-0 flex-col rounded-[20px] p-4 lg:p-5"
+    >
+      <div className="shrink-0 space-y-3">
         <h2
           id="doctors-heading"
-          className="font-heading text-2xl font-medium text-[#14181F]"
+          className="font-heading text-lg font-normal text-[#26222E]"
         >
-          Physicians & Availability
+          Doctors
         </h2>
-        <span className="text-xs font-medium uppercase tracking-[0.12em] text-[#64748B]">
-          Click any open time to book
-        </span>
-      </div>
 
-      {bookingSuccess && (
-        <div
-          role="status"
-          className="flex items-center justify-between rounded-xl border border-[#0F766E]/30 bg-[#0F766E]/5 px-4 py-3 text-sm text-[#115E59]"
-        >
-          <span>{bookingSuccess}</span>
-          <button
-            type="button"
-            onClick={() => setBookingSuccess(null)}
-            className="ml-4 text-xs font-medium underline hover:no-underline"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {selected && (
-        <form
-          onSubmit={handleBookSubmit}
-          className="rounded-2xl border border-[#0F766E]/40 bg-white p-5 shadow-[0_4px_16px_rgba(15,118,110,0.08)]"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-[0.12em] text-[#0F766E]">
-                Confirm Appointment
-              </p>
-              <h3 className="mt-0.5 font-heading text-lg font-medium text-[#14181F]">
-                {selected.doctor.name} · {selected.doctor.speciality}
-              </h3>
-              <p className="font-mono text-xs text-[#64748B]">
-                {formatDateLabel(selected.slot.date)} at{" "}
-                {formatSlotTime(selected.slot.time)}
-              </p>
-            </div>
+        {doctors.length > 0 && (
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by doctor">
             <button
               type="button"
-              onClick={() => setSelected(null)}
-              className="rounded-full border border-[#E7E5E4] px-3 py-1 text-xs font-medium text-[#64748B] hover:bg-[#FAFAF8]"
+              onClick={() => setSelectedDoctorId("all")}
+              className={`min-h-[44px] rounded-full px-3 text-xs font-medium transition-colors lg:min-h-[32px] ${
+                selectedDoctorId === "all"
+                  ? "bg-[#3A86F5] text-white"
+                  : "bg-white/65 text-[#4D465A] ring-1 ring-black/[0.06] hover:bg-white"
+              }`}
             >
-              Cancel
+              All
             </button>
+            {doctors.map((doctor) => {
+              const active = selectedDoctorId === doctor.id;
+              return (
+                <button
+                  key={doctor.id}
+                  type="button"
+                  onClick={() => setSelectedDoctorId(doctor.id)}
+                  className={`min-h-[44px] rounded-full px-3 text-xs font-medium transition-colors lg:min-h-[32px] ${
+                    active
+                      ? "bg-[#3A86F5] text-white"
+                      : "bg-white/65 text-[#4D465A] ring-1 ring-black/[0.06] hover:bg-white"
+                  }`}
+                >
+                  {formatShortDoctorName(doctor.name)}
+                </button>
+              );
+            })}
           </div>
+        )}
 
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-medium text-[#64748B]">
-              Patient Name
-              <input
-                type="text"
-                required
-                value={patientName}
-                onChange={(e) => setPatientName(e.target.value)}
-                placeholder="e.g. Jordan Lee"
-                className="mt-1 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF8] px-3 py-2 text-sm text-[#14181F] outline-none focus:border-[#0F766E]"
-              />
-            </label>
-            <label className="block text-xs font-medium text-[#64748B]">
-              Phone Number
-              <input
-                type="tel"
-                required
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                placeholder="e.g. 555-0199"
-                className="mt-1 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF8] px-3 py-2 font-mono text-sm text-[#14181F] outline-none focus:border-[#0F766E]"
-              />
-            </label>
-          </div>
-
-          {bookingError && (
-            <p className="mt-3 text-xs text-red-700">{bookingError}</p>
-          )}
-
-          <div className="mt-4 flex justify-end gap-2">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-full bg-[#0F766E] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#115E59] disabled:opacity-60"
-            >
-              {submitting ? "Booking…" : "Confirm Booking"}
-            </button>
-          </div>
-        </form>
-      )}
-
-      {doctors.length === 0 ? (
-        <div className="rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center text-sm text-[#64748B]">
-          Physician schedules will appear once the clinic backend is online.
-        </div>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {doctors.map((doctor) => {
-            const grouped = groupSlotsByDate(doctor.slots || []);
-            const openCount = (doctor.slots || []).filter(
-              (s) => !s.is_booked
-            ).length;
-
+        <div
+          className="flex flex-wrap gap-1.5"
+          role="group"
+          aria-label="Select day"
+        >
+          {days.map((dateStr) => {
+            const active = dateStr === activeDate;
             return (
-              <article
-                key={doctor.id}
-                className="flex flex-col justify-between rounded-2xl border border-[#E7E5E4] bg-white p-6 shadow-[0_1px_2px_rgba(20,24,31,0.03)]"
+              <button
+                key={dateStr}
+                type="button"
+                onClick={() => {
+                  setUserSelectedDate(dateStr);
+                  setSelected(null);
+                  setBookingError(null);
+                }}
+                className={`min-h-[44px] rounded-full px-2.5 text-xs font-medium tabular-nums transition-colors lg:min-h-[32px] ${
+                  active
+                    ? "bg-[#3A86F5] text-white"
+                    : "bg-white/65 text-[#4D465A] ring-1 ring-black/[0.06] hover:bg-white"
+                }`}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-heading text-lg font-medium text-[#14181F]">
-                        {doctor.name}
-                      </h3>
-                      <p className="text-sm font-medium text-[#0F766E]">
-                        {doctor.speciality}
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-full border border-[#E7E5E4] bg-[#FAFAF8] px-2.5 py-0.5 font-mono text-xs text-[#64748B]">
-                      {openCount} open
-                    </span>
-                  </div>
-
-                  {doctor.bio && (
-                    <p className="mt-2.5 text-sm leading-relaxed text-[#64748B]">
-                      {doctor.bio}
-                    </p>
-                  )}
-                </div>
-
-                <div className="mt-5 space-y-3 border-t border-[#E7E5E4] pt-4">
-                  {grouped.length === 0 ? (
-                    <p className="text-xs text-[#64748B]">
-                      No upcoming slots listed.
-                    </p>
-                  ) : (
-                    grouped.map(({ date, slots }) => {
-                      const openSlots = slots.filter((s) => !s.is_booked);
-                      return (
-                        <div
-                          key={date}
-                          className="flex flex-col gap-1.5 sm:flex-row sm:items-baseline sm:gap-3"
-                        >
-                          <span className="w-24 shrink-0 text-xs font-medium text-[#64748B]">
-                            {formatDateLabel(date)}
-                          </span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {openSlots.length === 0 ? (
-                              <span className="text-xs text-[#94A3B8]">
-                                Full
-                              </span>
-                            ) : (
-                              slots.map((slot) =>
-                                slot.is_booked ? (
-                                  <span
-                                    key={slot.id}
-                                    className="rounded-md border border-[#E7E5E4]/70 bg-[#FAFAF8] px-2 py-0.5 font-mono text-xs tabular-nums text-[#94A3B8] line-through"
-                                  >
-                                    {formatSlotTime(slot.time)}
-                                  </span>
-                                ) : (
-                                  <button
-                                    key={slot.id}
-                                    type="button"
-                                    onClick={() => handleOpenSlot(doctor, slot)}
-                                    className={`cursor-pointer rounded-md border px-2 py-0.5 font-mono text-xs tabular-nums transition-colors ${
-                                      selected?.slot.id === slot.id
-                                        ? "border-[#0F766E] bg-[#0F766E] text-white"
-                                        : "border-[#0F766E]/25 bg-[#0F766E]/5 text-[#115E59] hover:border-[#0F766E] hover:bg-[#0F766E]/15"
-                                    }`}
-                                  >
-                                    {formatSlotTime(slot.time)}
-                                  </button>
-                                )
-                              )
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </article>
+                {formatDayChip(dateStr)}
+              </button>
             );
           })}
         </div>
-      )}
+      </div>
+
+      <div className="mt-4 flex-1 min-h-0 overflow-y-auto pr-0.5 space-y-4">
+        {selected && (
+          <form
+            onSubmit={handleBookSubmit}
+            className="rounded-[14px] bg-white/85 p-3.5 ring-1 ring-[#3A86F5]/30"
+          >
+            <div className="space-y-0.5">
+              <p className="text-sm font-medium text-[#26222E]">
+                {selected.doctor.name}
+              </p>
+              <p className="text-xs text-[#4D465A] tabular-nums">
+                {formatDateLabel(selected.slot.date)},{" "}
+                {formatSlotTime(selected.slot.time)}
+              </p>
+            </div>
+
+            <div className="mt-3 space-y-2.5">
+              <label className="block text-xs font-medium text-[#4D465A]">
+                Patient name
+                <input
+                  type="text"
+                  required
+                  value={patientName}
+                  onChange={(e) => setPatientName(e.target.value)}
+                  placeholder="Jordan Lee"
+                  className="mt-1 w-full rounded-[10px] border border-black/10 bg-white px-3 py-2 text-sm text-[#26222E] outline-none focus:border-[#3A86F5]"
+                />
+              </label>
+
+              <label className="block text-xs font-medium text-[#4D465A]">
+                Phone number
+                <input
+                  type="tel"
+                  required
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  placeholder="555-0199"
+                  className="mt-1 w-full rounded-[10px] border border-black/10 bg-white px-3 py-2 text-sm text-[#26222E] tabular-nums outline-none focus:border-[#3A86F5]"
+                />
+              </label>
+            </div>
+
+            {bookingError && (
+              <p className="mt-2 text-xs text-[#D9534F]">{bookingError}</p>
+            )}
+
+            <div className="mt-3 flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="min-h-[44px] flex-1 rounded-full bg-[#3A86F5] px-4 text-xs font-medium text-white transition-colors hover:bg-[#2F76E2] disabled:opacity-60 lg:min-h-[36px]"
+              >
+                {submitting ? "Booking..." : "Confirm"}
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelForm}
+                className="min-h-[44px] flex-1 rounded-full bg-[#D9534F] px-4 text-xs font-medium text-white transition-colors hover:bg-[#C44541] lg:min-h-[36px]"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        {doctors.length === 0 ? (
+          <p className="py-6 text-center text-sm text-[#4D465A]">
+            Loading schedules.
+          </p>
+        ) : totalOpenForDay === 0 ? (
+          <p className="py-6 text-center text-sm text-[#4D465A]">
+            No open times
+          </p>
+        ) : (
+          <div className="space-y-4">
+            {doctorOpenSlots.map(({ doctor, openSlots }) => {
+              if (openSlots.length === 0) return null;
+              return (
+                <div key={doctor.id} className="space-y-2">
+                  <div>
+                    <h3 className="text-sm font-medium text-[#26222E]">
+                      {doctor.name}
+                    </h3>
+                    <p className="text-xs text-[#4D465A]">
+                      {doctor.speciality}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {openSlots.map((slot) => {
+                      const isSelected = selected?.slot.id === slot.id;
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          onClick={() => handleOpenSlot(doctor, slot)}
+                          className={`min-h-[44px] rounded-full px-3 text-xs font-medium tabular-nums transition-colors lg:min-h-[36px] ${
+                            isSelected
+                              ? "bg-[#3A86F5] text-white"
+                              : "bg-white/75 text-[#26222E] ring-1 ring-black/[0.08] hover:bg-[#3A86F5]/10 hover:text-[#3A86F5] hover:ring-[#3A86F5]/30"
+                          }`}
+                        >
+                          {formatSlotTime(slot.time)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
