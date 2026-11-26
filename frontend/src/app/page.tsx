@@ -130,7 +130,7 @@ export default function HomePage() {
               callState={callState}
               isMuted={isMuted}
               elapsedSeconds={elapsedSeconds}
-              errorMessage={errorMessage}
+              errorMessage={isPhoneModalOpen ? null : errorMessage}
               sseError={sseError}
               analyserNode={analyserNode}
               transcript={transcript}

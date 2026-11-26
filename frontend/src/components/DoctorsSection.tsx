@@ -162,7 +162,7 @@ export function DoctorsSection({ doctors }: DoctorsSectionProps) {
             <button
               type="button"
               onClick={() => setSelectedDoctorId("all")}
-              className={`min-h-[44px] rounded-full px-3 text-xs font-medium transition-colors lg:min-h-[32px] ${
+              className={`min-h-[44px] min-w-[44px] rounded-full px-3 text-xs font-medium transition-colors lg:min-h-[32px] ${
                 selectedDoctorId === "all"
                   ? "bg-[#3A86F5] text-white"
                   : "bg-white/65 text-[#4D465A] ring-1 ring-black/[0.06] hover:bg-white"
@@ -244,7 +244,7 @@ export function DoctorsSection({ doctors }: DoctorsSectionProps) {
                   value={patientName}
                   onChange={(e) => setPatientName(e.target.value)}
                   placeholder="Jordan Lee"
-                  className="mt-1 w-full rounded-[10px] border border-black/10 bg-white px-3 py-2 text-sm text-[#26222E] outline-none focus:border-[#3A86F5]"
+                  className="mt-1 min-h-[44px] w-full rounded-[10px] border border-black/10 bg-white px-3 py-2 text-sm text-[#26222E] outline-none focus:border-[#3A86F5] lg:min-h-[38px]"
                 />
               </label>
 
@@ -256,7 +256,7 @@ export function DoctorsSection({ doctors }: DoctorsSectionProps) {
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   placeholder="555-0199"
-                  className="mt-1 w-full rounded-[10px] border border-black/10 bg-white px-3 py-2 text-sm text-[#26222E] tabular-nums outline-none focus:border-[#3A86F5]"
+                  className="mt-1 min-h-[44px] w-full rounded-[10px] border border-black/10 bg-white px-3 py-2 text-sm text-[#26222E] tabular-nums outline-none focus:border-[#3A86F5] lg:min-h-[38px]"
                 />
               </label>
             </div>

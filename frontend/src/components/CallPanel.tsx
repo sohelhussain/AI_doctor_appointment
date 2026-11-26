@@ -81,7 +81,7 @@ export function CallPanel({
   return (
     <section
       aria-labelledby="call-panel-heading"
-      className="glass-panel rounded-[28px] p-6 sm:p-8"
+      className="glass-panel flex h-full min-h-0 flex-1 flex-col rounded-[28px] p-6 sm:p-8"
     >
       <div className="flex flex-col items-center text-center">
         <h2
@@ -156,7 +156,7 @@ export function CallPanel({
 
       <div
         ref={scrollRef}
-        className="mt-6 h-60 space-y-3 overflow-y-auto pr-1"
+        className="mt-6 min-h-48 flex-1 space-y-3 overflow-y-auto pr-1"
         aria-live="polite"
         aria-label="Live call transcript"
       >
@@ -216,7 +216,7 @@ export function CallPanel({
         <button
           type="submit"
           disabled={!draft.trim() || sending}
-          className="min-h-[44px] rounded-full bg-[#3A86F5] px-5 text-sm font-medium text-white transition-colors hover:bg-[#2B75E4] disabled:opacity-50"
+          className="min-h-[44px] rounded-full bg-[#3A86F5] px-5 text-sm font-medium text-white transition-colors hover:bg-[#2B75E4] disabled:bg-[#8A7F9B]/35 disabled:text-[#26222E]/70"
         >
           Send
         </button>
