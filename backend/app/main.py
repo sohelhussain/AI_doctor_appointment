@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import uuid
 from contextlib import asynccontextmanager
@@ -18,6 +20,7 @@ from google.genai import types
 from pydantic import BaseModel
 from pipecat.transports.smallwebrtc.connection import SmallWebRTCConnection
 from pipecat.transports.smallwebrtc.request_handler import (
+    IceCandidate,
     SmallWebRTCPatchRequest,
     SmallWebRTCRequest,
     SmallWebRTCRequestHandler,
@@ -31,9 +34,11 @@ from app.tools import (
     cancel_appointment,
     check_doctor_availability,
 )
-from app.voice_pipeline import SYSTEM_PROMPT, run_voice_bot
+from app.voice_pipeline import get_system_prompt, run_voice_bot
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
+logger = logging.getLogger(__name__)
 
 small_webrtc_handler = SmallWebRTCRequestHandler()
 
@@ -102,6 +107,94 @@ class ChatRequest(BaseModel):
 
 _chat_histories: dict[str, list[types.Content]] = {}
 
+CHAT_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.8-flash",
+]
+_PHONE_CONFIRM_ERROR = (
+    "Read the phone number back digit-by-digit and get explicit 'yes' confirmation "
+    "from the caller first."
+)
+
+
+def _is_transient_gemini_error(exc: Exception) -> bool:
+    """Return True for transient 503/504 Gemini API errors worth retrying."""
+    code = getattr(exc, "code", None)
+    if code in (503, 504):
+        return True
+    msg = str(exc).upper()
+    return "503" in msg or "504" in msg or "UNAVAILABLE" in msg
+
+
+async def _generate_with_fallback(
+    client: genai.Client,
+    contents: list[types.Content],
+    config: types.GenerateContentConfig,
+) -> Any:
+    """Call Gemini generate_content with 503/504 retry and model fallback."""
+    last_exc: Exception | None = None
+    for model in CHAT_MODELS:
+        for attempt in range(2):
+            try:
+                return await asyncio.to_thread(
+                    client.models.generate_content,
+                    model=model,
+                    contents=contents,
+                    config=config,
+                )
+            except Exception as exc:
+                last_exc = exc
+                logger.error(
+                    "Gemini error on model=%s (attempt %d/2): %s",
+                    model,
+                    attempt + 1,
+                    exc,
+                )
+                if _is_transient_gemini_error(exc) and attempt == 0:
+                    await asyncio.sleep(0.6)
+                    continue
+                break
+    assert last_exc is not None
+    raise last_exc
+
+
+def chat_book_appointment(
+    doctor_id: str,
+    slot_id: str,
+    patient_name: str,
+    phone_number: str,
+    phone_confirmed: bool,
+) -> dict[str, Any]:
+    """Book an appointment for a patient with a doctor in a specific slot.
+
+    IMPORTANT: `phone_confirmed` MUST be True ONLY after reading the phone number
+    back digit-by-digit and receiving an explicit "yes" from the caller.
+    """
+    if not phone_confirmed:
+        return {"success": False, "error": _PHONE_CONFIRM_ERROR}
+    return book_appointment(
+        doctor_id=doctor_id,
+        slot_id=slot_id,
+        patient_name=patient_name,
+        phone_number=phone_number,
+    )
+
+
+def chat_cancel_appointment(
+    phone_number: str,
+    phone_confirmed: bool,
+) -> dict[str, Any]:
+    """Cancel the most recent active appointment for a patient's phone number.
+
+    IMPORTANT: `phone_confirmed` MUST be True ONLY after reading the phone number
+    back digit-by-digit and receiving an explicit "yes" from the caller.
+    """
+    if not phone_confirmed:
+        return {"success": False, "error": _PHONE_CONFIRM_ERROR}
+    return cancel_appointment(phone_number=phone_number)
+
 
 @app.post("/api/chat")
 async def chat_turn(payload: ChatRequest) -> dict[str, Any]:
@@ -111,7 +204,9 @@ async def chat_turn(payload: ChatRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Message cannot be empty")
 
     session_id = payload.session_id or "default"
+    logger.info("POST /api/chat session=%s message=%r", session_id, text)
     history = _chat_histories.setdefault(session_id, [])
+    history_len_before = len(history)
 
     await event_bus.publish(
         "transcript",
@@ -129,49 +224,54 @@ async def chat_turn(payload: ChatRequest) -> dict[str, Any]:
 
     tool_map = {
         "check_doctor_availability": check_doctor_availability,
-        "book_appointment": book_appointment,
-        "cancel_appointment": cancel_appointment,
+        "chat_book_appointment": chat_book_appointment,
+        "chat_cancel_appointment": chat_cancel_appointment,
     }
 
     config = types.GenerateContentConfig(
-        system_instruction=SYSTEM_PROMPT,
-        tools=[check_doctor_availability, book_appointment, cancel_appointment],
+        system_instruction=get_system_prompt(),
+        tools=[check_doctor_availability, chat_book_appointment, chat_cancel_appointment],
         temperature=0.4,
     )
 
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=history,
-        config=config,
-    )
+    try:
+        response = await _generate_with_fallback(client, history, config)
 
-    # Handle any function calls
-    for _ in range(4):
-        candidate = response.candidates[0] if response.candidates else None
-        parts = candidate.content.parts if candidate and candidate.content else []
-        fn_calls = [p.function_call for p in parts if p.function_call]
-        if not fn_calls:
-            break
-        history.append(candidate.content)
-        fn_response_parts = []
-        for fc in fn_calls:
-            fn = tool_map.get(fc.name)
-            args = dict(fc.args) if fc.args else {}
-            res = fn(**args) if fn else {"error": f"Unknown tool: {fc.name}"}
-            fn_response_parts.append(
-                types.Part.from_function_response(name=fc.name, response=res)
-            )
-        history.append(types.Content(role="user", parts=fn_response_parts))
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
-            contents=history,
-            config=config,
-        )
+        # Handle any function calls
+        for _ in range(4):
+            candidate = response.candidates[0] if response.candidates else None
+            parts = candidate.content.parts if candidate and candidate.content else []
+            fn_calls = [p.function_call for p in parts if p.function_call]
+            if not fn_calls:
+                break
+            history.append(candidate.content)
+            fn_response_parts = []
+            for fc in fn_calls:
+                fn = tool_map.get(fc.name)
+                args = dict(fc.args) if fc.args else {}
+                logger.info("Chat tool call session=%s: %s(%s)", session_id, fc.name, args)
+                res = fn(**args) if fn else {"error": f"Unknown tool: {fc.name}"}
+                logger.info("Chat tool result session=%s: %s -> %s", session_id, fc.name, res)
+                fn_response_parts.append(
+                    types.Part.from_function_response(name=fc.name, response=res)
+                )
+            history.append(types.Content(role="user", parts=fn_response_parts))
+            response = await _generate_with_fallback(client, history, config)
 
-    reply_text = (response.text or "").strip() or "How else can I help you?"
-    if response.candidates and response.candidates[0].content:
-        history.append(response.candidates[0].content)
+        reply_text = (response.text or "").strip() or "How else can I help you?"
+        if response.candidates and response.candidates[0].content:
+            history.append(response.candidates[0].content)
+    except HTTPException:
+        del history[history_len_before:]
+        raise
+    except Exception as exc:
+        del history[history_len_before:]
+        logger.error("POST /api/chat failed for session=%s: %s", session_id, exc)
+        err_msg = "Assistant temporarily unavailable. Please try again."
+        await event_bus.publish("error", {"message": err_msg})
+        raise HTTPException(status_code=502, detail=err_msg) from exc
 
+    logger.info("Chat reply session=%s: %r", session_id, reply_text)
     await event_bus.publish(
         "transcript",
         {
@@ -216,7 +316,30 @@ async def webrtc_offer(request: Request, background_tasks: BackgroundTasks) -> d
 
 
 @app.patch("/api/offer")
-async def webrtc_ice_patch(request: SmallWebRTCPatchRequest) -> dict[str, str]:
+async def webrtc_ice_patch(request: Request) -> dict[str, str]:
     """Handle trickled ICE candidates for an existing SmallWebRTC connection."""
-    await small_webrtc_handler.handle_patch_request(request)
+    payload = await request.json()
+    pc_id = payload.get("pc_id")
+    if not pc_id:
+        raise HTTPException(status_code=400, detail="Missing pc_id")
+
+    raw_candidates = payload.get("candidates") or []
+    candidates: list[IceCandidate] = []
+    for item in raw_candidates:
+        sdp_mid = item["sdp_mid"] if "sdp_mid" in item else item.get("sdpMid", "")
+        sdp_mline_index = (
+            item["sdp_mline_index"]
+            if "sdp_mline_index" in item
+            else item.get("sdpMLineIndex", 0)
+        )
+        candidates.append(
+            IceCandidate(
+                candidate=item["candidate"],
+                sdp_mid=sdp_mid,
+                sdp_mline_index=int(sdp_mline_index),
+            )
+        )
+
+    patch_request = SmallWebRTCPatchRequest(pc_id=pc_id, candidates=candidates)
+    await small_webrtc_handler.handle_patch_request(patch_request)
     return {"status": "ok"}
