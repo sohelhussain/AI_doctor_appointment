@@ -40,17 +40,21 @@ export function PhoneCallModal({
   const pressedOutsideRef = useRef(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
 
   const handleSendText = async (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
     if (!text || sending) return;
+    setChatError(null);
     setDraft("");
     setSending(true);
     try {
       await sendChatMessage(text, "phone-modal-session");
-    } catch {
-      // Ignore transient errors
+    } catch (err) {
+      setChatError(
+        err instanceof Error ? err.message : "Failed to send message."
+      );
     } finally {
       setSending(false);
     }
@@ -305,6 +309,15 @@ export function PhoneCallModal({
           })
         )}
       </div>
+
+      {chatError && (
+        <div
+          role="alert"
+          className="mx-4 mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-800"
+        >
+          {chatError}
+        </div>
+      )}
 
       <form
         onSubmit={handleSendText}

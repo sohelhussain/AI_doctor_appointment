@@ -161,11 +161,18 @@ export function useWebRTCCall(): UseWebRTCCallResult {
         if (!event.candidate) return;
         const payload: IceCandidatePayload = {
           candidate: event.candidate.candidate,
-          sdpMid: event.candidate.sdpMid,
-          sdpMLineIndex: event.candidate.sdpMLineIndex,
+          sdp_mid: event.candidate.sdpMid,
+          sdp_mline_index: event.candidate.sdpMLineIndex,
         };
         if (pcId) {
-          void sendIceCandidates(pcId, [payload]).catch(() => {});
+          console.info("[WebRTC] sending ICE candidate", {
+            pcId,
+            sdp_mid: payload.sdp_mid,
+            sdp_mline_index: payload.sdp_mline_index,
+          });
+          void sendIceCandidates(pcId, [payload]).catch((err) => {
+            console.warn("[WebRTC] ICE candidate send failed:", err);
+          });
         } else {
           pendingCandidates.push(payload);
         }
@@ -175,16 +182,37 @@ export function useWebRTCCall(): UseWebRTCCallResult {
         const remoteStream = event.streams[0];
         if (!remoteStream) return;
 
+        console.info(
+          "[WebRTC] remote track received:",
+          event.track.kind,
+          remoteStream.id
+        );
+
         if (!remoteAudioRef.current) {
           const audio = document.createElement("audio");
           audio.autoplay = true;
+          audio.muted = false;
+          audio.volume = 1.0;
           audio.setAttribute("playsinline", "true");
           audio.style.display = "none";
           document.body.appendChild(audio);
           remoteAudioRef.current = audio;
         }
-        remoteAudioRef.current.srcObject = remoteStream;
-        void remoteAudioRef.current.play().catch(() => {});
+        const audio = remoteAudioRef.current;
+        audio.muted = false;
+        audio.volume = 1.0;
+        audio.srcObject = remoteStream;
+        void audio
+          .play()
+          .then(() => {
+            console.info("[WebRTC] remote audio playing");
+          })
+          .catch((err) => {
+            console.warn("[WebRTC] audio.play() rejected:", err);
+            setErrorMessage(
+              "Audio playback was blocked by your browser. Allow audio autoplay or interact with the page to hear reception."
+            );
+          });
 
         // Mix remote stream into analyser so waveform reacts to both speakers
         if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
@@ -216,6 +244,7 @@ export function useWebRTCCall(): UseWebRTCCallResult {
 
       pc.onconnectionstatechange = () => {
         const state = pc.connectionState;
+        console.info("[WebRTC] connectionState:", state);
         if (state === "connected") {
           markConnected();
         } else if (
@@ -249,7 +278,13 @@ export function useWebRTCCall(): UseWebRTCCallResult {
 
       if (pcId && pendingCandidates.length > 0) {
         const toSend = pendingCandidates.splice(0, pendingCandidates.length);
-        void sendIceCandidates(pcId, toSend).catch(() => {});
+        console.info("[WebRTC] sending queued ICE candidates:", {
+          pcId,
+          count: toSend.length,
+        });
+        void sendIceCandidates(pcId, toSend).catch((err) => {
+          console.warn("[WebRTC] queued ICE candidates send failed:", err);
+        });
       }
 
       // If ICE is already connected or completes quickly, ensure connected state

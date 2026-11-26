@@ -56,8 +56,8 @@ export async function sendWebRTCOffer(
 
 export interface IceCandidatePayload {
   candidate: string;
-  sdpMid: string | null;
-  sdpMLineIndex: number | null;
+  sdp_mid: string | null;
+  sdp_mline_index: number | null;
 }
 
 export async function sendIceCandidates(
@@ -65,11 +65,14 @@ export async function sendIceCandidates(
   candidates: IceCandidatePayload[]
 ): Promise<void> {
   if (!candidates.length) return;
-  await fetch(`${API_BASE_URL}/api/offer`, {
+  const res = await fetch(`${API_BASE_URL}/api/offer`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ pc_id: pcId, candidates }),
   });
+  if (!res.ok) {
+    throw new Error(`ICE candidate patch failed (${res.status})`);
+  }
 }
 
 export interface BookAppointmentPayload {

@@ -29,17 +29,21 @@ export function CallPanel({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
 
   const handleSendText = async (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
     if (!text || sending) return;
+    setChatError(null);
     setDraft("");
     setSending(true);
     try {
       await sendChatMessage(text);
-    } catch {
-      // Error surfaced via status if needed
+    } catch (err) {
+      setChatError(
+        err instanceof Error ? err.message : "Failed to send message."
+      );
     } finally {
       setSending(false);
     }
@@ -172,6 +176,15 @@ export function CallPanel({
           })
         )}
       </div>
+
+      {chatError && (
+        <div
+          role="alert"
+          className="mt-3 rounded-xl border border-red-200 bg-red-50/70 px-4 py-2 text-xs text-red-800"
+        >
+          {chatError}
+        </div>
+      )}
 
       <form
         onSubmit={handleSendText}

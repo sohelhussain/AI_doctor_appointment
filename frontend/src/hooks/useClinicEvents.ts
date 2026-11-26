@@ -14,6 +14,7 @@ interface UseClinicEventsResult {
   appointments: Appointment[];
   transcript: TranscriptEntry[];
   connectionStatus: ConnectionStatus;
+  sseError: string | null;
   highlightedIds: Set<string>;
   lastBookedAppointment: Appointment | null;
   clearLastBookedAppointment: () => void;
@@ -26,6 +27,7 @@ export function useClinicEvents(isCallActive: boolean): UseClinicEventsResult {
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>("connecting");
+  const [sseError, setSseError] = useState<string | null>(null);
   const [highlightedIds, setHighlightedIds] = useState<Set<string>>(new Set());
   const [lastBookedAppointment, setLastBookedAppointment] =
     useState<Appointment | null>(null);
@@ -109,14 +111,40 @@ export function useClinicEvents(isCallActive: boolean): UseClinicEventsResult {
       es.onopen = () => {
         if (cancelled) return;
         retryDelayMs = 4000;
+        setSseError(null);
         setConnectionStatus("live");
+        console.info("[SSE]", "open");
       };
 
       es.addEventListener("transcript", (event: MessageEvent) => {
         if (cancelled) return;
         try {
-          const entry = JSON.parse(event.data) as TranscriptEntry;
-          if (!entry?.id || !entry?.text) return;
+          const raw = JSON.parse(event.data) as {
+            id?: string;
+            speaker?: "user" | "agent";
+            role?: "user" | "assistant" | "agent";
+            text?: string;
+            timestamp?: string;
+          };
+          console.info("[SSE]", "transcript", raw);
+          if (!raw?.text) return;
+
+          const speaker: "user" | "agent" =
+            raw.speaker === "user" || raw.speaker === "agent"
+              ? raw.speaker
+              : raw.role === "user"
+                ? "user"
+                : "agent";
+
+          const entry: TranscriptEntry = {
+            id:
+              raw.id ||
+              `transcript-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            speaker,
+            text: raw.text,
+            timestamp: raw.timestamp || new Date().toISOString(),
+          };
+
           setTranscript((prev) => {
             if (prev.some((item) => item.id === entry.id)) return prev;
             return [...prev, entry];
@@ -132,6 +160,7 @@ export function useClinicEvents(isCallActive: boolean): UseClinicEventsResult {
           const payload = JSON.parse(event.data) as {
             appointment?: Appointment;
           };
+          console.info("[SSE]", "appointment_booked", payload);
           if (payload.appointment) {
             upsertAppointment(payload.appointment);
             triggerHighlight(payload.appointment.id);
@@ -151,6 +180,7 @@ export function useClinicEvents(isCallActive: boolean): UseClinicEventsResult {
           const payload = JSON.parse(event.data) as {
             appointment?: Appointment;
           };
+          console.info("[SSE]", "appointment_cancelled", payload);
           if (payload.appointment) {
             upsertAppointment(payload.appointment);
             triggerHighlight(payload.appointment.id);
@@ -158,6 +188,22 @@ export function useClinicEvents(isCallActive: boolean): UseClinicEventsResult {
           void refreshData();
         } catch {
           // Ignore malformed event payloads
+        }
+      });
+
+      es.addEventListener("error", (event: Event) => {
+        if (cancelled) return;
+        if ("data" in event && typeof (event as MessageEvent).data === "string") {
+          const rawData = (event as MessageEvent).data as string;
+          if (!rawData) return;
+          try {
+            const payload = JSON.parse(rawData) as { message?: string };
+            console.info("[SSE]", "error", payload);
+            setSseError(payload.message || "Clinic event stream reported an error.");
+          } catch {
+            console.info("[SSE]", "error", rawData);
+            setSseError("Clinic event stream reported an error.");
+          }
         }
       });
 
@@ -216,6 +262,7 @@ export function useClinicEvents(isCallActive: boolean): UseClinicEventsResult {
     appointments,
     transcript,
     connectionStatus,
+    sseError,
     highlightedIds,
     lastBookedAppointment,
     clearLastBookedAppointment,

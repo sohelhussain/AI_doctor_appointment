@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { bookAppointment } from "@/lib/api";
 import { formatDateLabel, formatSlotTime } from "@/lib/format";
 import type { Doctor, Slot } from "@/types/clinic";
@@ -38,6 +38,14 @@ export function DoctorsSection({ doctors }: DoctorsSectionProps) {
   const [submitting, setSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [bookingSuccess, setBookingSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!bookingSuccess) return;
+    const timer = setTimeout(() => {
+      setBookingSuccess(null);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [bookingSuccess]);
 
   const handleOpenSlot = (doctor: Doctor, slot: Slot) => {
     if (slot.is_booked) return;
