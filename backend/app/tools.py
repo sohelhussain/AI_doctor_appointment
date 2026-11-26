@@ -35,8 +35,18 @@ def book_appointment(
     slot_id: str,
     patient_name: str,
     phone_number: str,
+    phone_confirmed: bool = True,
 ) -> dict[str, Any]:
     """Book an open appointment slot for a patient and emit a real-time booking event."""
+    if not phone_confirmed:
+        return {
+            "success": False,
+            "error": (
+                "You must read the phone number back digit-by-digit and get explicit 'yes' "
+                "confirmation from the caller before proceeding."
+            ),
+        }
+
     try:
         appt = store.book_appointment(
             doctor_id=doctor_id,
@@ -54,8 +64,17 @@ def book_appointment(
     return {"success": True, "appointment": appt}
 
 
-def cancel_appointment(phone_number: str) -> dict[str, Any]:
+def cancel_appointment(phone_number: str, phone_confirmed: bool = True) -> dict[str, Any]:
     """Cancel the most recent active appointment for a phone number and emit a cancellation event."""
+    if not phone_confirmed:
+        return {
+            "success": False,
+            "error": (
+                "You must read the phone number back digit-by-digit and get explicit 'yes' "
+                "confirmation from the caller before proceeding."
+            ),
+        }
+
     try:
         appt = store.cancel_appointment(phone_number=phone_number)
     except ValueError as exc:
