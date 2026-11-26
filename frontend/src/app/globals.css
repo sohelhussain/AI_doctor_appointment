@@ -1,29 +1,65 @@
 @import "tailwindcss";
 
 :root {
-  --background: #FAFAF8;
-  --surface: #FFFFFF;
-  --border: #E7E5E4;
-  --foreground: #14181F;
-  --muted: #64748B;
-  --accent: #0F766E;
-  --accent-hover: #115E59;
+  --bg-peach: #F6E6DA;
+  --bg-lilac: #A59DC4;
+  --bg-dusk: #8A7F9B;
+  --ink: #26222E;
+  --signal-blue: #3A86F5;
+  --coral: #D9534F;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-surface: var(--surface);
-  --color-border: var(--border);
-  --color-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-accent: var(--accent);
-  --color-accent-hover: var(--accent-hover);
-  --font-heading: var(--font-heading);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
+  --font-heading: var(--font-heading), Georgia, serif;
+  --font-sans: var(--font-sans), system-ui, -apple-system, sans-serif;
+  --color-ink: var(--ink);
+  --color-signal-blue: var(--signal-blue);
+  --color-coral: var(--coral);
 }
 
-/* Native <dialog> modal scroll containment (modern-web-guidance) */
+body {
+  background:
+    radial-gradient(120% 70% at 50% -10%, #F6E6DA 0%, rgba(246, 230, 218, 0) 58%),
+    linear-gradient(175deg, #F6E6DA 0%, #A59DC4 44%, #8A7F9B 100%);
+  background-attachment: fixed;
+  min-height: 100dvh;
+  color: var(--ink);
+}
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 12px 36px rgba(38, 34, 46, 0.08);
+}
+
+.glass-panel-strong {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 20px 50px rgba(38, 34, 46, 0.16);
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .glass-panel {
+    background: rgba(255, 255, 255, 0.94);
+  }
+
+  .glass-panel-strong {
+    background: rgba(255, 255, 255, 0.97);
+  }
+}
+
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 2px solid #3A86F5;
+  outline-offset: 2px;
+}
+
+/* Native <dialog> modal scroll containment */
 dialog:modal {
   overscroll-behavior: contain;
 }
@@ -31,29 +67,74 @@ dialog:modal {
 dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(20, 24, 31, 0.45);
+  background-color: rgba(38, 34, 46, 0.35);
   backdrop-filter: blur(4px);
 }
 
-/* 4-second live appointment update highlight */
-@keyframes appointment-highlight {
-  0% {
-    background-color: rgba(15, 118, 110, 0.14);
-    border-color: #0F766E;
-    box-shadow: 0 0 0 1px rgba(15, 118, 110, 0.25);
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
-  70% {
-    background-color: rgba(15, 118, 110, 0.08);
-    border-color: rgba(15, 118, 110, 0.6);
-    box-shadow: 0 0 0 1px rgba(15, 118, 110, 0.12);
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-page-enter {
+  animation: page-enter 350ms ease-out both;
+}
+
+@keyframes row-highlight {
+  0% {
+    opacity: 0;
+    transform: translateX(-8px);
+    background-color: rgba(58, 134, 245, 0.16);
+    box-shadow: 0 0 0 1px rgba(58, 134, 245, 0.3);
+  }
+  12% {
+    opacity: 1;
+    transform: translateX(0);
+    background-color: rgba(58, 134, 245, 0.14);
+    box-shadow: 0 0 0 1px rgba(58, 134, 245, 0.28);
+  }
+  75% {
+    background-color: rgba(58, 134, 245, 0.06);
+    box-shadow: 0 0 0 1px rgba(58, 134, 245, 0.12);
   }
   100% {
-    background-color: #FFFFFF;
-    border-color: #E7E5E4;
+    opacity: 1;
+    transform: translateX(0);
+    background-color: transparent;
     box-shadow: none;
   }
 }
 
-.animate-appointment-highlight {
-  animation: appointment-highlight 4s ease-out forwards;
+.animate-row-highlight {
+  animation: row-highlight 3.5s ease-out forwards;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-toast-in {
+  animation: toast-in 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

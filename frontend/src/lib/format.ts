@@ -19,6 +19,17 @@ export function formatDateLabel(dateStr: string): string {
 }
 
 /**
+ * Format YYYY-MM-DD into a compact day chip label (e.g. "Thu 26").
+ */
+export function formatDayChip(isoDate: string): string {
+  const date = parseCalendarDate(isoDate);
+  const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(
+    date,
+  );
+  return `${weekday} ${date.getDate()}`;
+}
+
+/**
  * Format HH:MM (24h) into a clean 12-hour clinical time (e.g. "09:30 AM").
  */
 export function formatSlotTime(timeStr: string): string {
@@ -41,7 +52,7 @@ export function formatCallTimer(totalSeconds: number): string {
 }
 
 /**
- * Format an ISO timestamp into HH:MM:SS for transcript entries.
+ * Format an ISO timestamp into HH:MM for transcript entries.
  */
 export function formatTranscriptTime(iso: string): string {
   const date = new Date(iso);
