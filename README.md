@@ -1,5 +1,14 @@
 # Voice AI Doctor Appointment Assistant
 
+<p align="center">
+  <a href="https://youtu.be/EFkml-25AxI?si=3-jNlADgBHqdMuOS" target="_blank" rel="noopener noreferrer">
+    <img src="https://img.youtube.com/vi/EFkml-25AxI/hqdefault.jpg" alt="Watch the Meridian Health Voice AI walkthrough on YouTube" width="640" />
+  </a>
+</p>
+<p align="center">
+  <a href="https://youtu.be/EFkml-25AxI?si=3-jNlADgBHqdMuOS">Watch the full walkthrough on YouTube</a>
+</p>
+
 A real-time Voice AI Doctor Appointment Assistant for **Meridian Health Clinic**, built with a Python FastAPI + Pipecat backend and a Next.js + TypeScript frontend. Callers speak directly from their browser over WebRTC to check doctor availability, book appointments, or cancel existing bookings while the clinic dashboard updates live via Server-Sent Events (SSE).
 
 ## LLM Used
